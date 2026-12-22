@@ -17,7 +17,7 @@ permissions: {}
 jobs:
   build:
     runs-on: macos-15
-    timeout-minutes: 45
+    timeout-minutes: 60
     defaults:
       run:
         shell: bash /tmp/quiet.sh {0}
@@ -47,10 +47,10 @@ jobs:
           echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' > /tmp/kh
           export GIT_SSH_COMMAND='ssh -i /tmp/k -o IdentitiesOnly=yes -o UserKnownHostsFile=/tmp/kh -o StrictHostKeyChecking=yes'
           umask 022
-          git clone --recursive "git@github.com:$SRC_REPO.git" /tmp/src
-          git -C /tmp/src checkout "$ref"
-          git -C /tmp/src submodule update --init --recursive
-          git -C /tmp/src log -1 --format='commit %H'
+          git clone --recursive "git@github.com:$SRC_REPO.git" "$HOME/src"
+          git -C "$HOME/src" checkout "$ref"
+          git -C "$HOME/src" submodule update --init --recursive
+          git -C "$HOME/src" log -1 --format='commit %H'
 
       - name: Toolchain
         run: |
@@ -69,24 +69,25 @@ jobs:
           export PREFIX=/Applications/Xcode_16.4.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/
           export PATH="/opt/homebrew/opt/make/libexec/gnubin:$THEOS/bin:$PATH"
           export SYSROOT="$(xcrun --sdk iphoneos --show-sdk-path)" SDKVER="$(xcrun --sdk iphoneos --show-sdk-version)"
-          cd /tmp/src
+          cd "$HOME/src"
           bash .ci/build.sh
           cp -R packages /tmp/out/
 
       - name: Seal
         if: always()
         env:
-          CERT: ${{ vars.SEAL_CERT }}
+          RECIPIENTS: ${{ vars.SEAL_KEYS }}
         run: |
-          printf '%s\n' "$CERT" > /tmp/cert.pem
           mkdir -p /tmp/sealed
-          tar -C /tmp/out -czf /tmp/out.tgz .
-          openssl smime -encrypt -binary -aes-256-cbc -outform DER -in /tmp/out.tgz -out /tmp/sealed/out.bin /tmp/cert.pem
+          curl -fsSL --retry 3 -o /tmp/seal.swift "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/seal.swift"
+          xcrun swiftc -O -o /tmp/seal /tmp/seal.swift
+          (cd /tmp/out && zip -qr /tmp/out.zip .)
+          /tmp/seal /tmp/out.zip /tmp/sealed/out.sealed $RECIPIENTS
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: out
-          path: /tmp/sealed/out.bin
+          path: /tmp/sealed/out.sealed
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 7
