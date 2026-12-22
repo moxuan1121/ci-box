@@ -1,0 +1,82 @@
+name: Sealed build
+description: Fetch a private source, run its .ci/build.sh and upload the encrypted result
+inputs:
+  repo: { required: true, description: Source repository }
+  key: { required: true, description: Read-only deploy key }
+  recipients: { required: true, description: Public keys the result is encrypted to }
+runs:
+  using: composite
+  steps:
+    # All output goes to a file that is only shipped encrypted.
+    - name: Prepare
+      shell: bash
+      run: |
+        cat > /tmp/quiet.sh <<'SH'
+        mkdir -p /tmp/out
+        exec >>/tmp/out/build.log 2>&1
+        echo "== step $(date -u +%T)"
+        set -eo pipefail
+        source "$1"
+        SH
+
+    - name: Fetch
+      shell: bash /tmp/quiet.sh {0}
+      env:
+        SRC_REPO: ${{ inputs.repo }}
+        SRC_KEY: ${{ inputs.key }}
+      run: |
+        test -n "$SRC_REPO" && test -n "$SRC_KEY"
+        ref="$(jq -r .inputs.ref "$GITHUB_EVENT_PATH")"
+        umask 077
+        trap 'rm -f /tmp/k' EXIT
+        printf '%s\n' "$SRC_KEY" > /tmp/k
+        echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' > /tmp/kh
+        export GIT_SSH_COMMAND='ssh -i /tmp/k -o IdentitiesOnly=yes -o UserKnownHostsFile=/tmp/kh -o StrictHostKeyChecking=yes'
+        umask 022
+        git clone --recursive "git@github.com:$SRC_REPO.git" "$HOME/src"
+        git -C "$HOME/src" checkout "$ref"
+        git -C "$HOME/src" submodule update --init --recursive
+        git -C "$HOME/src" log -1 --format='commit %H'
+
+    - name: Toolchain
+      shell: bash /tmp/quiet.sh {0}
+      run: |
+        sudo xcode-select -s /Applications/Xcode_16.4.app/Contents/Developer
+        brew install dpkg ldid make
+        export THEOS="$HOME/theos"
+        git clone --depth 1 --recursive https://github.com/roothide/theos.git "$THEOS"
+        git clone --depth 1 --filter=blob:none --sparse https://github.com/theos/sdks.git /tmp/sdks
+        git -C /tmp/sdks sparse-checkout set iPhoneOS16.5.sdk
+        mkdir -p "$THEOS/sdks"
+        cp -R /tmp/sdks/iPhoneOS16.5.sdk "$THEOS/sdks/"
+
+    - name: Build
+      shell: bash /tmp/quiet.sh {0}
+      run: |
+        export THEOS="$HOME/theos" THEOS_PACKAGE_SCHEME=roothide FINALPACKAGE=1
+        export PREFIX=/Applications/Xcode_16.4.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/
+        export PATH="/opt/homebrew/opt/make/libexec/gnubin:$THEOS/bin:$PATH"
+        export SYSROOT="$(xcrun --sdk iphoneos --show-sdk-path)" SDKVER="$(xcrun --sdk iphoneos --show-sdk-version)"
+        cd "$HOME/src"
+        bash .ci/build.sh
+        cp -R packages /tmp/out/
+
+    - name: Seal
+      shell: bash /tmp/quiet.sh {0}
+      if: always()
+      env:
+        RECIPIENTS: ${{ inputs.recipients }}
+      run: |
+        mkdir -p /tmp/sealed
+        curl -fsSL --retry 3 -o /tmp/seal.swift "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/seal.swift"
+        xcrun swiftc -O -o /tmp/seal /tmp/seal.swift
+        (cd /tmp/out && zip -qr /tmp/out.zip .)
+        /tmp/seal /tmp/out.zip /tmp/sealed/out.sealed $RECIPIENTS
+
+    - uses: actions/upload-artifact@v4
+      if: always()
+      with:
+        name: out
+        path: /tmp/sealed/out.sealed
+        if-no-files-found: error
+        retention-days: 7

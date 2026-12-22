@@ -1,0 +1,23 @@
+name: Sileo (roothide)
+run-name: Sileo ${{ inputs.ref }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch, tag or commit
+        default: main
+        required: true
+
+permissions: {}
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: moxuan1121/ci-box/.github/actions/build@main
+        with:
+          repo: ${{ secrets.REPO_A2 }}
+          key: ${{ secrets.KEY_A2 }}
+          recipients: ${{ vars.SEAL_KEYS }}
