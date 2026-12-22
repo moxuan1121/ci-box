@@ -4,6 +4,7 @@ inputs:
   repo: { required: true, description: Source repository }
   key: { required: true, description: Read-only deploy key }
   recipients: { required: true, description: Public keys the result is encrypted to }
+  theos: { default: 'true', description: Download roothide Theos and the iOS 16.5 SDK }
 runs:
   using: composite
   steps:
@@ -40,9 +41,12 @@ runs:
 
     - name: Toolchain
       shell: bash /tmp/quiet.sh {0}
+      env:
+        WANT_THEOS: ${{ inputs.theos }}
       run: |
         sudo xcode-select -s /Applications/Xcode_16.4.app/Contents/Developer
         brew install dpkg ldid make
+        [ "$WANT_THEOS" = true ] || exit 0
         export THEOS="$HOME/theos"
         git clone --depth 1 --recursive https://github.com/roothide/theos.git "$THEOS"
         git clone --depth 1 --filter=blob:none --sparse https://github.com/theos/sdks.git /tmp/sdks

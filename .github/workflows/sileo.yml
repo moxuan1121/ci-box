@@ -21,3 +21,4 @@ jobs:
           repo: ${{ secrets.REPO_A2 }}
           key: ${{ secrets.KEY_A2 }}
           recipients: ${{ vars.SEAL_KEYS }}
+          theos: 'false'
