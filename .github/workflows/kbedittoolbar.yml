@@ -1,0 +1,23 @@
+name: KBEditToolbar (TrollFools dylib)
+run-name: KBEditToolbar ${{ inputs.ref }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch, tag or commit
+        default: fixed-profile
+        required: true
+
+permissions: {}
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: moxuan1121/ci-box/.github/actions/build@main
+        with:
+          repo: ${{ secrets.REPO_A6 }}
+          key: ${{ secrets.KEY_A6 }}
+          recipients: ${{ vars.SEAL_KEYS }}
