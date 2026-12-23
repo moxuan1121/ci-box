@@ -5,6 +5,7 @@ inputs:
   key: { required: true, description: Read-only deploy key }
   recipients: { required: true, description: Public keys the result is encrypted to }
   theos: { default: 'true', description: Download roothide Theos and the iOS 16.5 SDK }
+  toolchain: { default: 'true', description: Select Xcode 16.4 and install the common tools. Set to false when .ci/build.sh does this itself }
 runs:
   using: composite
   steps:
@@ -40,6 +41,7 @@ runs:
         git -C "$HOME/src" log -1 --format='commit %H'
 
     - name: Toolchain
+      if: inputs.toolchain == 'true'
       shell: bash /tmp/quiet.sh {0}
       env:
         WANT_THEOS: ${{ inputs.theos }}

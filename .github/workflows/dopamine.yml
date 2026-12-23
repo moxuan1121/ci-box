@@ -1,0 +1,29 @@
+name: Dopamine (roothide)
+run-name: Dopamine ${{ inputs.ref }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch, tag or commit
+        default: sys-allowlist-b
+        required: true
+
+permissions: {}
+
+jobs:
+  build:
+    runs-on: macos-26-intel
+    timeout-minutes: 60
+    steps:
+      # Before the private source is fetched; pinned to a commit.
+      - uses: dhinakg/procursus-action@4526d5e64410da26bea8073926c0bf8e779293f1
+        with:
+          packages: ldid findutils sed coreutils make
+          cache: false
+      - uses: moxuan1121/ci-box/.github/actions/build@main
+        with:
+          repo: ${{ secrets.REPO_A5 }}
+          key: ${{ secrets.KEY_A5 }}
+          recipients: ${{ vars.SEAL_KEYS }}
+          toolchain: 'false'
