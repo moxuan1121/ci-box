@@ -1,0 +1,69 @@
+name: iOS system library query
+run-name: iOS query ${{ inputs.images }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      ipsw:
+        description: Apple firmware address
+        default: https://updates.cdn-apple.com/2022SummerFCS/fullrestores/012-41761/54822086-E8FF-4F01-A719-80A9364C2901/iPhone14,3_15.6_19G71_Restore.ipsw
+        required: true
+      images:
+        description: Library names
+        default: QuartzCore
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  query:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      # All output goes to a file that is only shipped encrypted.
+      - name: Query
+        env:
+          IPSW: ${{ inputs.ipsw }}
+          IMAGES: ${{ inputs.images }}
+        run: |
+          mkdir -p /tmp/out
+          exec >/tmp/out/build.log 2>&1
+          set -x
+          case "$IPSW" in https://updates.cdn-apple.com/*) ;; *) exit 1 ;; esac
+          df -h / /mnt
+          sudo mkdir -p /mnt/w && sudo chown "$USER" /mnt/w
+          T="$PWD/tools/ios-cache"
+          (sudo apt-get update && sudo apt-get install -y 7zip) & apt=$!
+          time python3 "$T/fetch.py" "$IPSW" /mnt/w/system.dmg
+          wait $apt
+          cd /mnt/w
+          7z i | head -3
+          7z l system.dmg | head -40
+          time 7z e -y -ocache system.dmg -r 'dyld_shared_cache_arm64e*' || true
+          if [ ! -s cache/dyld_shared_cache_arm64e ]; then
+            7z x -y -oparts system.dmg && rm system.dmg && ls -l parts
+            for p in parts/*; do 7z e -y -ocache "$p" -r 'dyld_shared_cache_arm64e*' || true; done
+          fi
+          ls -l cache; df -h /mnt
+          read -ra list <<<"$IMAGES"
+          time python3 "$T/export.py" cache /tmp/out "${list[@]}"
+
+      - name: Seal
+        if: always()
+        env:
+          RECIPIENTS: ${{ vars.SEAL_KEYS }}
+        run: |
+          mkdir -p /tmp/sealed
+          (cd /tmp/out && zip -qr /tmp/out.zip .)
+          node tools/ios-cache/seal.mjs /tmp/out.zip /tmp/sealed/out.sealed $RECIPIENTS
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: out
+          path: /tmp/sealed/out.sealed
+          if-no-files-found: error
+          retention-days: 7
