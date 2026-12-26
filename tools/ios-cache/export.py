@@ -125,6 +125,7 @@ for name in wanted:
     image = next(i for i in images if i[1].endswith("/" + name))
     addr, path, segments, _, _ = image
     table = symbols_of(image)
+    name = name.replace("/", "_")
     with open(os.path.join(output, name + ".syms"), "w") as f:
         f.writelines("%x %s %s\n" % (v, k, n) for v, n, k in table)
     listed, position, outside = [], 0, {}
