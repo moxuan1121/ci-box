@@ -51,7 +51,26 @@ runs:
         [ -d "$app" ] || app="$(ls -d /Applications/Xcode_*.app | grep -vi beta | sort -V | tail -1)"
         ls -d /Applications/Xcode*; echo "Xcode: $app"
         sudo xcode-select -s "$app/Contents/Developer"
-        brew install dpkg ldid make
+        if [ "$(uname -m)" = arm64 ]; then
+          brew install dpkg ldid make
+        else
+          # Homebrew has no ready packages for Intel any more; Procursus has. Its make is called gmake.
+          curl -fsSL https://apt.procurs.us/bootstraps/big_sur/bootstrap-darwin-amd64.tar.zst | zstdcat - | sudo tar -xpkf - -C / || :
+          if ! id _apt >/dev/null 2>&1; then
+            uid=$(($(dscl . -list /Users UniqueID | awk '$2 < 499 {print $2}' | sort -n | tail -1) + 1))
+            for entry in "UserShell /usr/bin/false" "NSFHomeDirectory /var/empty" "PrimaryGroupID -1" "UniqueID $uid"; do
+              sudo dscl . -create /Users/_apt $entry
+            done
+          fi
+          printf 'Types: deb\nURIs: https://apt.procurs.us\nSuites: big_sur\nComponents: main\n' | sudo tee /opt/procursus/etc/apt/sources.list.d/procursus.sources
+          export DEBIAN_FRONTEND=noninteractive
+          sudo /opt/procursus/bin/apt-get -y update
+          sudo env PATH="/opt/procursus/bin:/opt/procursus/sbin:$PATH" /opt/procursus/bin/apt-get -y --allow-downgrades -o Dpkg::Options::=--force-confnew install ldid make dpkg
+          mkdir -p "$HOME/gnubin"
+          ln -sf /opt/procursus/bin/gmake "$HOME/gnubin/make"
+          for tool in ldid dpkg-deb; do ln -sf "/opt/procursus/bin/$tool" "$HOME/gnubin/$tool"; done
+          "$HOME/gnubin/make" --version; "$HOME/gnubin/dpkg-deb" --version
+        fi
         [ "$WANT_THEOS" = true ] || exit 0
         export THEOS="$HOME/theos"
         git clone --depth 1 --recursive https://github.com/roothide/theos.git "$THEOS"
@@ -65,7 +84,7 @@ runs:
       run: |
         export THEOS="$HOME/theos" THEOS_PACKAGE_SCHEME=roothide FINALPACKAGE=1
         export PREFIX="$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain/usr/bin/"
-        export PATH="/opt/homebrew/opt/make/libexec/gnubin:$THEOS/bin:$PATH"
+        export PATH="/opt/homebrew/opt/make/libexec/gnubin:$HOME/gnubin:$THEOS/bin:$PATH"
         export SYSROOT="$(xcrun --sdk iphoneos --show-sdk-path)" SDKVER="$(xcrun --sdk iphoneos --show-sdk-version)"
         cd "$HOME/src"
         bash .ci/build.sh
