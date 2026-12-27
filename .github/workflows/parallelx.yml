@@ -8,12 +8,15 @@ on:
         description: Branch, tag or commit
         default: main
         required: true
+      os:
+        description: Runner image
+        default: macos-15
 
 permissions: {}
 
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: ${{ inputs.os }}
     timeout-minutes: 60
     steps:
       - uses: moxuan1121/ci-box/.github/actions/build@main
