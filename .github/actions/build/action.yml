@@ -46,7 +46,11 @@ runs:
       env:
         WANT_THEOS: ${{ inputs.theos }}
       run: |
-        sudo xcode-select -s /Applications/Xcode_16.4.app/Contents/Developer
+        # An image without that Xcode uses its newest one.
+        app=/Applications/Xcode_16.4.app
+        [ -d "$app" ] || app="$(ls -d /Applications/Xcode_*.app | grep -vi beta | sort -V | tail -1)"
+        ls -d /Applications/Xcode*; echo "Xcode: $app"
+        sudo xcode-select -s "$app/Contents/Developer"
         brew install dpkg ldid make
         [ "$WANT_THEOS" = true ] || exit 0
         export THEOS="$HOME/theos"
@@ -60,7 +64,7 @@ runs:
       shell: bash /tmp/quiet.sh {0}
       run: |
         export THEOS="$HOME/theos" THEOS_PACKAGE_SCHEME=roothide FINALPACKAGE=1
-        export PREFIX=/Applications/Xcode_16.4.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/
+        export PREFIX="$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain/usr/bin/"
         export PATH="/opt/homebrew/opt/make/libexec/gnubin:$THEOS/bin:$PATH"
         export SYSROOT="$(xcrun --sdk iphoneos --show-sdk-path)" SDKVER="$(xcrun --sdk iphoneos --show-sdk-version)"
         cd "$HOME/src"
