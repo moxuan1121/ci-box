@@ -67,7 +67,7 @@ runs:
           fi
           printf 'Types: deb\nURIs: https://apt.procurs.us\nSuites: big_sur\nComponents: main\n' | sudo tee /opt/procursus/etc/apt/sources.list.d/procursus.sources
           export DEBIAN_FRONTEND=noninteractive
-          sudo /opt/procursus/bin/apt-get -y update
+          sudo env PATH="/opt/procursus/bin:/opt/procursus/sbin:$PATH" /opt/procursus/bin/apt-get -y update
           sudo env PATH="/opt/procursus/bin:/opt/procursus/sbin:$PATH" /opt/procursus/bin/apt-get -y --allow-downgrades -o Dpkg::Options::=--force-confnew install ldid make dpkg
           mkdir -p "$HOME/gnubin"
           ln -sf /opt/procursus/bin/gmake "$HOME/gnubin/make"
