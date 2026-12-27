@@ -1,0 +1,59 @@
+name: Quick check
+run-name: Check ${{ inputs.ref }}
+
+# Types only, on a machine that is there at once; the package itself is built by the project's own workflow.
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch, tag or commit
+        default: main
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      # All output goes to a file that is only shipped encrypted.
+      - name: Check
+        env:
+          SRC_REPO: ${{ secrets.REPO_A9 }}
+          SRC_KEY: ${{ secrets.KEY_A9 }}
+          REF: ${{ inputs.ref }}
+        run: |
+          mkdir -p /tmp/out
+          exec >/tmp/out/build.log 2>&1
+          set -eo pipefail
+          test -n "$SRC_REPO" && test -n "$SRC_KEY"
+          (umask 077; printf '%s\n' "$SRC_KEY" > /tmp/k)
+          trap 'rm -f /tmp/k' EXIT
+          echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' > /tmp/kh
+          export GIT_SSH_COMMAND='ssh -i /tmp/k -o IdentitiesOnly=yes -o UserKnownHostsFile=/tmp/kh -o StrictHostKeyChecking=yes'
+          git clone -q --depth 1 --branch "$REF" "git@github.com:$SRC_REPO.git" "$HOME/src"
+          rm -f /tmp/k; unset SRC_KEY SRC_REPO GIT_SSH_COMMAND
+          cd "$HOME/src"
+          git log -1 --format='commit %H'
+          bash .ci/check.sh /tmp/out
+
+      - name: Seal
+        if: always()
+        env:
+          RECIPIENTS: ${{ vars.SEAL_KEYS }}
+        run: |
+          mkdir -p /tmp/sealed
+          (cd /tmp/out && zip -qr /tmp/out.zip .)
+          node tools/ios-cache/seal.mjs /tmp/out.zip /tmp/sealed/out.sealed $RECIPIENTS
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: out
+          path: /tmp/sealed/out.sealed
+          if-no-files-found: error
+          retention-days: 3
