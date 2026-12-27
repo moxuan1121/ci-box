@@ -4,6 +4,7 @@ inputs:
   repo: { required: true, description: Source repository }
   key: { required: true, description: Read-only deploy key }
   recipients: { required: true, description: Public keys the result is encrypted to }
+  ref: { default: '', description: 'What to build when the run was not started by hand' }
   theos: { default: 'true', description: Download roothide Theos and the iOS 16.5 SDK }
   toolchain: { default: 'true', description: Select Xcode 16.4 and install the common tools. Set to false when .ci/build.sh does this itself }
 runs:
@@ -26,9 +27,11 @@ runs:
       env:
         SRC_REPO: ${{ inputs.repo }}
         SRC_KEY: ${{ inputs.key }}
+        PUSHED_REF: ${{ inputs.ref }}
       run: |
         test -n "$SRC_REPO" && test -n "$SRC_KEY"
-        ref="$(jq -r .inputs.ref "$GITHUB_EVENT_PATH")"
+        ref="$(jq -r '.inputs.ref // empty' "$GITHUB_EVENT_PATH")"
+        ref="${ref:-$PUSHED_REF}"; test -n "$ref"
         umask 077
         trap 'rm -f /tmp/k' EXIT
         printf '%s\n' "$SRC_KEY" > /tmp/k
